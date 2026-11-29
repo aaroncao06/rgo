@@ -84,13 +84,15 @@ async fn run(config: SelfPlayConfig, selfplay_dir: &Path) -> Result<(), String> 
     _output_lock
         .try_lock()
         .map_err(|error| format!("self-play output directory is already in use: {error}"))?;
+    let chunks_dir = rgo_fs::prepare_directory(&selfplay_dir.join("chunks"))
+        .map_err(|error| format!("could not prepare chunk directory: {error}"))?;
     with_shutdown(|finish_tx, finish_rx| async move {
         eprintln!(
             "Starting {} self-play workers; receiving model paths; writing chunks to {}.",
             config.worker_threads * config.workers_per_thread,
-            selfplay_dir.display(),
+            chunks_dir.display(),
         );
-        control::run_client_session(config, selfplay_dir, finish_tx, finish_rx).await
+        control::run_client_session(config, chunks_dir, finish_tx, finish_rx).await
     })
     .await?;
     eprintln!("Self-play stopped; training chunks drained.");

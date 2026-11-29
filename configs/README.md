@@ -17,13 +17,13 @@ run it from the repository root with a separate self-play directory:
 cargo run --release --manifest-path rust/Cargo.toml -p rgo-selfplay -- configs/self_play.toml data/selfplay-debug
 ```
 
-The worker takes `<config.toml> <selfplay-dir>`. The client
-learns the run name from the server, recovers pending chunks from
-`data_dir/<run_name>/selfplay/`, and passes that directory to the worker. The
-worker resolves it to an absolute path before writing chunks. Use one worker
-process per output directory.
-The worker holds `.selfplay.lock` through shutdown because its writer uses a
-shared temporary filename.
+The worker takes `<config.toml> <selfplay-dir>`. The client learns the run name
+from the server and passes `data_dir/<run_name>/selfplay/` to the worker.
+Both the temporary chunk and completed chunks go under `<selfplay-dir>/chunks/`.
+The worker emits absolute paths, and the client recovers completed chunks from
+that subdirectory on startup. Use one worker process per self-play directory.
+The worker holds `.selfplay.lock` there through shutdown because its writer
+reuses `.pending-chunk.tmp` in `chunks/`.
 
 `rgo-client` supervises the worker over stdin and stdout. It forwards model
 paths to the worker and submits completed chunk paths to the server.
@@ -206,14 +206,14 @@ Stdout contains newline-delimited JSON events. An illustrative sequence for a
 ```json
 {"type":"ready","protocol_version":1}
 {"type":"model_loaded","version":42}
-{"type":"chunk_ready","path":"/absolute/path/to/data/run-a/selfplay/chunk-00000000000000000000000000000001.rgo","bytes":47056,"records":200}
+{"type":"chunk_ready","path":"/absolute/path/to/data/run-a/selfplay/chunks/chunk-00000000000000000000000000000001.rgo","bytes":47056,"records":200}
 {"type":"stopped"}
 ```
 
 `ready` means the control interface is ready. `model_loaded` follows successful
 initialization of all inference executors for the reported version.
-`chunk_ready` reports a fully published chunk, its byte size, and actual record
-count. Relative event paths are relative to the worker's working directory.
+`chunk_ready` reports the absolute path of a fully published chunk, its byte
+size, and actual record count.
 `stopped` follows all final chunk events after a successful drain.
 
 The parent must continuously drain stdout and stderr and monitor exit status.

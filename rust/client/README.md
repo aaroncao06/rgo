@@ -21,9 +21,10 @@ rust/target/release/rgo-client configs/client.toml
 
 The default command is `selfplay`. The server confirms the protocol version
 and supplies its active run name in `Welcome`. The client creates
-`data_dir/<run_name>/selfplay/`, recovers pending chunks there, and passes that
-directory and the worker TOML to `rgo-selfplay`. Other runs' directories are
-preserved. The worker directory must share a filesystem with server storage.
+`data_dir/<run_name>/selfplay/`, recovers completed chunks from its `chunks/`
+subdirectory, and passes the self-play directory and worker TOML to
+`rgo-selfplay`. Other runs' directories are preserved. Both `chunks/` and
+`models/` must share a filesystem with their server counterparts.
 After the worker's `ready` event, the client polls for the latest published
 model with `GetLatestModel` and repeats that request at the configured interval.
 The server prepares a model before serving clients, so each successful poll
@@ -111,8 +112,8 @@ the connection or trigger reconnection.
 The client holds `.client.lock`; the worker holds `.selfplay.lock` throughout
 its drain. A new client refuses recovery while an old worker still owns the output directory,
 including after an unexpected parent exit. Restart once that worker exits.
-Completed chunks remaining in the output directory are retried before launching a new worker;
-durable server receipts make retries safe even after replay eviction.
+Before launching a new worker, the client retries completed files remaining in
+`selfplay/chunks/`. Durable server receipts make retries safe even after replay eviction.
 Connection failures and timeouts discard the socket, wait 1, 2, 4, 8, 16,
 then 30 seconds between attempts, and reconnect with a new Hello. If the server
 advertises a different run name, the client stops before resending the request.

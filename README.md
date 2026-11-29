@@ -109,10 +109,11 @@ rust/target/release/rgo-client configs/client.toml
 
 The example configs share the `data/` storage root. The server config selects
 `run-a` and stores its files in `data/run-a/server/`. The client learns the run
-name from the server, then recovers pending chunks and starts self-play in
-`data/run-a/selfplay/`. On a fresh run, the server initializes a dummy-model
-checkpoint and publishes its ONNX model before announcing readiness. The
-client picks it up on its first poll. See [server usage](rust/server/README.md).
+name from the server, then recovers completed chunks from
+`data/run-a/selfplay/chunks/` before starting self-play. On a fresh run, the
+server initializes a dummy-model checkpoint and publishes its ONNX model
+before announcing readiness. The client picks it up on its first poll.
+See [server usage](rust/server/README.md).
 The client can query replay statistics:
 
 ```sh
@@ -142,9 +143,9 @@ to the process working directory.
 
 Each completed game is sent to a dedicated chunk-writer thread. The writer
 replays its moves, generates position features, and encodes policy targets and
-actual final-game outcomes. It uses synchronous file I/O, syncs and atomically
-publishes each chunk, then emits `chunk_ready`. A `finish` command or stdin EOF
-drains active games and pending chunks before exit.
+actual final-game outcomes. It writes, syncs, and atomically publishes each
+chunk under `<selfplay-dir>/chunks/`, then emits `chunk_ready`. A `finish`
+command or stdin EOF drains active games and pending chunks before exit.
 
 ## Model contract
 

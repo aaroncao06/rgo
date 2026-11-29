@@ -49,7 +49,7 @@ impl Server {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let root = fs::canonicalize(root).unwrap();
-        fs::create_dir_all(root.join("test-run/selfplay")).unwrap();
+        fs::create_dir_all(root.join("test-run/selfplay/chunks")).unwrap();
         publish_model_fixtures(&root);
         let accepted = Arc::new(Mutex::new(Vec::new()));
         let log = accepted.clone();
@@ -144,7 +144,7 @@ async fn shutdown_interrupts_pending_recovery_without_starting_a_worker() {
     let server = Server::start_with_delay(temp.path(), Duration::from_secs(2)).await;
     for id in 1..=3 {
         fs::write(
-            chunk_path(&temp.path().join("test-run/selfplay"), id),
+            chunk_path(&temp.path().join("test-run/selfplay/chunks"), id),
             b"pending",
         )
         .unwrap();
@@ -171,7 +171,7 @@ async fn shutdown_interrupts_pending_recovery_without_starting_a_worker() {
     // The in-flight request may eventually succeed server-side. Until then,
     // all producer files remain available for the next client's recovery.
     for id in 1..=3 {
-        assert!(chunk_path(&temp.path().join("test-run/selfplay"), id).exists());
+        assert!(chunk_path(&temp.path().join("test-run/selfplay/chunks"), id).exists());
     }
 }
 
@@ -305,14 +305,17 @@ async fn recovers_pending_chunks_forwards_models_and_accepts_final_chunks_before
     let temp = tempfile::tempdir().unwrap();
     let root = fs::canonicalize(temp.path()).unwrap();
     let server = Server::start(&root).await;
-    let pending = chunk_path(&root.join("test-run/selfplay"), 1);
+    let chunks = root.join("test-run/selfplay/chunks");
+    let pending = chunk_path(&chunks, 1);
     fs::write(&pending, b"pending").unwrap();
-    let other_run = root.join("other-run/selfplay");
+    let partial_chunk = chunks.join(".pending-chunk.tmp");
+    fs::write(&partial_chunk, b"partial chunk").unwrap();
+    let other_run = root.join("other-run/selfplay/chunks");
     fs::create_dir_all(&other_run).unwrap();
     let other_pending = chunk_path(&other_run, 1);
     fs::write(&other_pending, b"other-run pending").unwrap();
-    let live = chunk_path(&root.join("test-run/selfplay"), 2);
-    let final_chunk = chunk_path(&root.join("test-run/selfplay"), 3);
+    let live = chunk_path(&chunks, 2);
+    let final_chunk = chunk_path(&chunks, 3);
     let live_event = serde_json::to_string(&rgo_protocol::selfplay::Event::ChunkReady {
         path: live.clone(),
         bytes: 4,
@@ -335,12 +338,12 @@ while IFS= read -r command; do
     *model_ready*)
       model_loaded "$command"
       if [ ! -e "$out/made" ]; then
-        echo live > "$out/{}"
+        echo live > "$out/chunks/{}"
         touch "$out/made"
         echo '{live_event}'
       fi;;
     *finish*)
-      echo final > "$out/{}"
+      echo final > "$out/chunks/{}"
       echo '{final_event}'
       echo '{{"type":"stopped"}}'
       exit 0;;
@@ -391,6 +394,7 @@ exit 2
             .to_owned())
     );
     assert_eq!(fs::read(other_pending).unwrap(), b"other-run pending");
+    assert_eq!(fs::read(partial_chunk).unwrap(), b"partial chunk");
 }
 
 #[tokio::test]
@@ -472,7 +476,7 @@ async fn shutdown_interrupts_model_acquisition_and_submits_final_chunk() {
         Server::start_with_options(&root, Duration::ZERO, Duration::from_millis(150), false).await;
     // Advertise a model path whose server-side link has already been removed.
     fs::remove_file(root.join("models/42.onnx")).unwrap();
-    let chunk = chunk_path(&root.join("test-run/selfplay"), 1);
+    let chunk = chunk_path(&root.join("test-run/selfplay/chunks"), 1);
     let event = serde_json::to_string(&rgo_protocol::selfplay::Event::ChunkReady {
         path: chunk.clone(),
         bytes: 5,
@@ -485,7 +489,7 @@ echo '{{"type":"ready","protocol_version":1}}'
 while IFS= read -r command; do
   case "$command" in
     *finish*)
-      printf final > "$output_dir/{}"
+      printf final > "$output_dir/chunks/{}"
       printf '%s\n' '{event}'
       echo '{{"type":"stopped"}}'
       exit 0;;
@@ -622,7 +626,7 @@ async fn refuses_recovery_while_previous_worker_owns_output() {
     let server = Server::start(temp.path()).await;
     let lock = fs::File::create(temp.path().join("test-run/selfplay/.selfplay.lock")).unwrap();
     lock.try_lock().unwrap();
-    let pending: PathBuf = chunk_path(&temp.path().join("test-run/selfplay"), 1);
+    let pending: PathBuf = chunk_path(&temp.path().join("test-run/selfplay/chunks"), 1);
     fs::write(&pending, b"pending").unwrap();
     let mut client = start_client(temp.path(), server.address, "exit 9");
     assert!(!status(&mut client, temp.path()).await.success());
@@ -640,7 +644,7 @@ async fn lost_chunk_receipt_reconnects_without_restarting_the_worker() {
     let temp = tempfile::tempdir().unwrap();
     let root = fs::canonicalize(temp.path()).unwrap();
     let server = Server::start_with_options(&root, Duration::ZERO, Duration::ZERO, true).await;
-    let chunk = chunk_path(&root.join("test-run/selfplay"), 1);
+    let chunk = chunk_path(&root.join("test-run/selfplay/chunks"), 1);
     let event = serde_json::to_string(&rgo_protocol::selfplay::Event::ChunkReady {
         path: chunk.clone(),
         bytes: 4,
@@ -659,7 +663,7 @@ while IFS= read -r command; do
       model_loaded "$command"
       if [ ! -e "$out/made" ]; then
         touch "$out/made"
-        echo live > "$out/{}"
+        echo live > "$out/chunks/{}"
         echo '{event}'
       fi;;
     *finish*) echo '{{"type":"stopped"}}'; exit 0;;
@@ -883,8 +887,9 @@ async fn rejecting_server() -> (SocketAddr, JoinHandle<()>) {
 #[tokio::test]
 async fn recovery_reports_chunk_rejection_without_starting_a_worker() {
     let temp = tempfile::tempdir().unwrap();
-    fs::create_dir_all(temp.path().join("test-run/selfplay")).unwrap();
-    let chunk = chunk_path(&temp.path().join("test-run/selfplay"), 1);
+    let chunks = temp.path().join("test-run/selfplay/chunks");
+    fs::create_dir_all(&chunks).unwrap();
+    let chunk = chunk_path(&chunks, 1);
     fs::write(&chunk, b"pending").unwrap();
     let (address, server) = rejecting_server().await;
     let mut client = start_client(

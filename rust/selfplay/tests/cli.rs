@@ -57,7 +57,7 @@ mod unix {
         }
 
         fn start_with_dim(model: Option<&str>, make_model_dir: bool, board_dim: usize) -> Self {
-            Self::start_with_output_dir(model, make_model_dir, board_dim, "output/chunks")
+            Self::start_with_output_dir(model, make_model_dir, board_dim, "output")
         }
 
         fn start_with_output_dir(
@@ -201,7 +201,7 @@ mod unix {
         run.ready();
         let second = Command::new(env!("CARGO_BIN_EXE_rgo-selfplay"))
             .arg("config.toml")
-            .arg("output/chunks")
+            .arg("output")
             .current_dir(&run.dir)
             .output()
             .unwrap();
@@ -215,7 +215,7 @@ mod unix {
     #[test]
     fn model_paths_and_canonical_output_dir_do_not_require_a_fixed_model_directory() {
         // The worker resolves the supplied output directory before publishing chunks.
-        let mut run = TestProcess::start_with_output_dir(None, false, 9, "chosen/chunks");
+        let mut run = TestProcess::start_with_output_dir(None, false, 9, "chosen");
         run.ready();
         let fixture =
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../engine/tests/data/v0.onnx");
@@ -232,7 +232,7 @@ mod unix {
         assert!(run.finish().success(), "{}", run.log());
         assert!(!run.dir.join("models").exists());
         assert!(!run.dir.join("output").exists());
-        assert!(run.dir.join("chosen/chunks/.selfplay.lock").is_file());
+        assert!(run.dir.join("chosen/.selfplay.lock").is_file());
         for event in run
             .events()
             .iter()

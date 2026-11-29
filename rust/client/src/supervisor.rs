@@ -201,8 +201,9 @@ pub async fn run(config: &Config) -> io::Result<()> {
         ))
     })?;
     // Recover pending chunks for the selected run before starting a writer.
+    let chunks_dir = rgo_fs::prepare_directory(&selfplay_dir.join("chunks"))?;
     let mut pending = Vec::new();
-    for entry in fs::read_dir(&selfplay_dir)? {
+    for entry in fs::read_dir(&chunks_dir)? {
         let entry = entry?;
         if chunk_id_from_filename(&entry.file_name()).is_some() {
             pending.push(entry.path());

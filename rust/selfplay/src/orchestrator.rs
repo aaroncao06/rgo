@@ -57,11 +57,7 @@ pub(super) struct SelfPlayOrchestrator {
 }
 
 impl SelfPlayOrchestrator {
-    pub(super) fn new(
-        config: SelfPlayConfig,
-        selfplay_dir: PathBuf,
-        events: EventPublisher,
-    ) -> Self {
+    pub(super) fn new(config: SelfPlayConfig, chunks_dir: PathBuf, events: EventPublisher) -> Self {
         let SelfPlayConfig {
             search: search_params,
             self_play: self_play_params,
@@ -108,7 +104,7 @@ impl SelfPlayOrchestrator {
         Self {
             runtime_config,
             worker_groups,
-            writer: ChunkWriter::new(chunk_mode, selfplay_dir, completed_games_rx, events.clone()),
+            writer: ChunkWriter::new(chunk_mode, chunks_dir, completed_games_rx, events.clone()),
             events,
             pause_tx,
             paused_rx,
